@@ -55,9 +55,19 @@ proc ::ttrek::web::blog::children {store path} {
     dict get [execute $store [db_order_by $query -expr {item_type ASC, title ASC, path ASC}]] rows
 }
 
+proc ::ttrek::web::blog::posts_query {store args} {
+    set query [scope $store [db_select web_blog_items {*}$args]]
+    set query [db_where $query -expr {active = TRUE AND item_type = 'page'}]
+    db_order_by $query -expr {published_at DESC, path ASC}
+}
+
 proc ::ttrek::web::blog::posts {store} {
-    set query [db_where [db_select web_blog_items] -expr {active = TRUE AND item_type = 'page'}]
-    dict get [execute $store [db_order_by $query -expr {published_at DESC, path ASC}]] rows
+    dict get [db_execute [dict get $store -connection] [posts_query $store]] rows
+}
+
+proc ::ttrek::web::blog::recent_posts_query {config properties request context} {
+    set query [posts_query [dict get $config -store] -columns {path title published_at}]
+    db_limit $query [dict get $properties limit]
 }
 
 proc ::ttrek::web::blog::history {store path} {

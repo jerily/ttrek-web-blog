@@ -128,3 +128,16 @@ Assign the permission through ttrek-web-user's groups configuration and synchron
 through the host's initialization or maintenance task. The package uses the same
 authorizer for visible controls and server access checks, including submission
 of an editor form opened before permission was revoked.
+
+## Recent posts widget
+
+`blog/recent_posts` is public and reads active posts from the mounted blog.
+It selects five by default. Pass a limit from 1 to 20 to choose the maximum.
+For example, a widget-enabled page can use
+`widget collect {blog/recent_posts {limit 3}}`.
+
+The `query` callback builds the same domain-filtered, newest-first query used
+by the blog index, selecting only the path, title and publication date. The
+widget registry executes it on the blog connection. The `format` callback
+uses the mount prefix to build each link and returns the list as
+`widget_data.posts`. The Jinja partial renders that list or its empty state.

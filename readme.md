@@ -32,7 +32,7 @@
 Install from the public ttrek registry:
 
 ```sh
-ttrek install -y ttrek-web-blog@1.0.0
+ttrek install -y ttrek-web-blog@1.0.1
 ```
 
 Requires the native dependencies listed above, matching the Tcl interpreter ABI. No native code or JavaScript build is needed:
@@ -42,7 +42,7 @@ cmake -S . -B build -DTCLSH=tclsh9.1
 cmake --install build --prefix "$PWD/stage"
 ```
 
-Installation creates `stage/lib/ttrek-web-blog1.0.0`. Put that directory (or `stage/lib`) and dependency packages on the Tcl search path.
+Installation creates `stage/lib/ttrek-web-blog1.0.1`. Put that directory (or `stage/lib`) and dependency packages on the Tcl search path.
 
 ```tcl
 package require ttrek-web-blog
