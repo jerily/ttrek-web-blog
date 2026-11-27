@@ -1,5 +1,5 @@
 {
-  "format": "ttrek-web-api/1",
+  "format": "ttrek-web-app/1",
   "package": "ttrek-web-blog",
   "summary": "Mount editable blog content.",
   "mount": {
@@ -10,6 +10,17 @@
       "allowRoot": true
     },
     "docs": "MOUNTING.md"
+  },
+  "widgets": {
+    "namespace": "blog",
+    "elements": {
+      "recent_posts": {
+        "template": "recent-posts.html.jinja",
+        "properties": {"limit": {"type": "integer", "default": 5, "minimum": 1, "maximum": 20}},
+        "query": ["::ttrek::web::blog::recent_posts_query", {"bind": "config"}],
+        "format": ["::ttrek::web::blog::recent_posts_fields", {"bind": "config"}]
+      }
+    }
   },
   "inputs": {},
   "router": {

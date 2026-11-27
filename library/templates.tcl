@@ -29,6 +29,15 @@ proc ::ttrek::web::blog::rows_field {rows} {
     return [list L $values]
 }
 
+proc ::ttrek::web::blog::recent_posts_fields {config rows} {
+    set posts {}
+    foreach row $rows {
+        lappend posts [dict create title [dict get $row title] date [dict get $row published_at] \
+            url [url $config [dict get $row path]]]
+    }
+    dict create posts [rows_field $posts]
+}
+
 # Host configuration is local to a mount; package defaults remain unchanged.
 proc ::ttrek::web::blog::page_templates {config {extraTemplates {}}} {
     variable templates

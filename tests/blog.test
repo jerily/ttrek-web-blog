@@ -37,6 +37,25 @@ test blog-2 {blog index, post, and assets share mount conventions} -setup setup_
         [dict get [$router dispatch {method HEAD path /blog/_assets/markdown-editor.bundle.js}] body]
 } -cleanup cleanup_blog -result {1 200 {}}
 
+test blog-recent-posts {read active posts in this blog with a bounded, stable ordering and mounted links} -setup setup_blog -body {
+    set mount [::ttrek::web::blog::mount $router -store $blog -prefix /journal]
+    set other [::ttrek::web::blog::create -connection $db -domain other.test]
+    ::ttrek::web::blog::sync $other $sourceDir
+    ::ttrek::web::blog::add $other / Foreign markdown 2030-01-01
+    file delete [file join $sourceDir 2026-02-01-two.md]
+    ::ttrek::web::blog::sync $blog $sourceDir
+    ::ttrek::web::blog::add $blog / {News & notes} markdown 2026-01-25
+    ::ttrek::web::blog::add $blog / Later markdown 2026-01-25
+    set query [::ttrek::web::blog::recent_posts_query $mount {limit 2} {} {}]
+    set rows [dict get [::tpersist::db_execute $db $query] rows]
+    set fields [::ttrek::web::blog::recent_posts_fields $mount $rows]
+    set partial [dict get [::ttrek::web::blog::page_templates $mount] recent-posts.html.jinja]
+    set json [::tjson::typed_to_json [list M [dict create widget_data [list M $fields]]]]
+    set html [::jinja2::render $partial $json]
+    list [lsort [dict keys [lindex $rows 0]]] [lmap row $rows {dict get $row title}] \
+        [string match {*href="/journal/2026-01-25-news-notes">News &amp; notes</a>*} $html]
+} -cleanup cleanup_blog -result {{path published_at title} {Later {News & notes}} 1}
+
 test blog-3 {invalid dates abort import without hiding posts} -setup setup_blog -body {
     set f [open [file join $sourceDir 2026-02-30-bad.md] w]; puts $f {# Bad}; close $f
     catch {::ttrek::web::blog::sync $blog $sourceDir} message options
