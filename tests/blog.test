@@ -159,7 +159,7 @@ test templates-title {only a leading Markdown H1 is replaced by the saved title}
 
 proc mount_creation_blog {{enabled true}} {
     ::ttrek::web::blog::mount $::router -store $::blog -prefix /custom \
-        -authorize ::blog_authorize -csrf ::blog_csrf -config [dict create allow_create $enabled]
+        -authorize ::blog_authorize -csrf ::blog_csrf -config [dict create blog_allow_create $enabled]
 }
 proc post_creation_blog {{body {title=New+Page&markdown=%23+New+Page%0D%0A%0D%0ABrowser&csrf=test-token&published_at=2026-11-06}}} {
     $::router dispatch [dict create method POST path /custom/_new \
@@ -167,7 +167,7 @@ proc post_creation_blog {{body {title=New+Page&markdown=%23+New+Page%0D%0A%0D%0A
 }
 
 test creation-1 {new items require the feature flag and editor callbacks} -setup setup_blog -body {
-    ::ttrek::web::blog::mount $router -store $blog -prefix /readonly -config {allow_create true}
+    ::ttrek::web::blog::mount $router -store $blog -prefix /readonly -config {blog_allow_create true}
     mount_creation_blog false
     set statuses {}
     foreach prefix {/readonly /custom} {
@@ -244,9 +244,9 @@ proc host_properties {request context} {
 test host-context-1 {host properties can hide controls but cannot override authorization; mounts stay isolated} -setup setup_blog -body {
     ::ttrek::web::blog::mount $router -store $blog -prefix /dynamic \
         -authorize blog_authorize -csrf blog_csrf -context host_properties \
-        -config {allow_create true master_template {<header>{{ host_label }}</header>{% block body %}{% endblock %}}}
+        -config {blog_allow_create true master_template {<header>{{ host_label }}</header>{% block body %}{% endblock %}}}
     ::ttrek::web::blog::mount $router -store $blog -prefix /plain \
-        -authorize blog_authorize -csrf blog_csrf -config {allow_create true}
+        -authorize blog_authorize -csrf blog_csrf -config {blog_allow_create true}
     set result {}
     foreach context {{} {member yes} {member yes editor 1} {editor 1}} {
         set body [dict get [$router dispatch {method GET path /dynamic/2026-01-01-one} $context] body]
@@ -268,7 +268,7 @@ proc blog_attachment_post {path body} {
 }
 
 test attachment-form-1 {an empty selection or legacy form succeeds and a malformed selection changes no revision} -setup setup_blog -body {
-    ::ttrek::web::blog::mount $router -store $blog -prefix /desk -authorize blog_authorize -csrf blog_csrf -config {allow_create true}
+    ::ttrek::web::blog::mount $router -store $blog -prefix /desk -authorize blog_authorize -csrf blog_csrf -config {blog_allow_create true}
     set new {title=Guide&markdown=Original&csrf=test-token&published_at=2026-11-28}
     set edit {title=Guide&markdown=Updated&revision=1&csrf=test-token}
     list [dict get [blog_attachment_post /_new "$new&attachment="] statusCode] \
@@ -300,7 +300,7 @@ proc setup_blog_attachments {} {
     set fileMount [::ttrek::web::files::mount $::router -store $::files -prefix /desk/files \
         -user {-store {} -session-cookie {}} -read-authorize [list ::ttrek::web::blog::published_file $::blog $::files]]
     ::ttrek::web::blog::mount $::router -store $::blog -prefix /desk -authorize blog_authorize -csrf blog_csrf \
-        -files $fileMount -config {allow_create true}
+        -files $fileMount -config {blog_allow_create true}
     rename ::ttrek::web::files::current_owner ::ttrek::web::files::saved_current_owner
     interp alias {} ::ttrek::web::files::current_owner {} apply {{mount request context} {
         expr {$context eq {} ? "" : "editor"}

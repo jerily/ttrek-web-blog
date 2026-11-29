@@ -2,9 +2,13 @@
 proc ::ttrek::web::blog::mount {router args} {
     init_templates
     set config [::ttrek::web::core::options [dict create -store {} -prefix /blog -authorize {} -csrf {} -navigation {} -context {} -render-markdown {} -files {} -config {}] {*}$args]
-    set settings [::ttrek::web::core::options {master_template {} templates {} allow_create false} {*}[dict get $config -config]]
-    if {![string is boolean -strict [dict get $settings allow_create]]} {
-        error "allow_create must be a boolean"
+    set settings [::ttrek::web::core::options {
+        master_template {} templates {} blog_allow_create false blog_show_revisions true
+        blog_include_editor true blog_allow_images true
+    } {*}[dict get $config -config]]
+    foreach key {blog_allow_create blog_show_revisions blog_include_editor blog_allow_images} {
+        if {![string is boolean -strict [dict get $settings $key]]} {error "$key must be a boolean"}
+        dict set settings $key [expr {!![dict get $settings $key]}]
     }
     dict set config -config $settings
     set available [page_templates $config]
