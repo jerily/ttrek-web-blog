@@ -7,7 +7,7 @@ proc ::ttrek::web::blog::init_templates {} {
     variable templates
     if {[dict size $templates]} {return}
     set loaded {}
-    foreach filename [glob -directory [file join $root assets] *.html.jinja] {
+    foreach filename [glob -directory [file join $root templates] *.html.jinja] {
         dict set loaded [file tail $filename] [read_file $filename]
     }
     dict for {name text} $loaded {
@@ -39,7 +39,7 @@ proc ::ttrek::web::blog::recent_posts_fields {config rows} {
 }
 
 # Host configuration is local to a mount; package defaults remain unchanged.
-proc ::ttrek::web::blog::page_templates {config {extraTemplates {}}} {
+proc ::ttrek::web::blog::page_templates {{config {-config {templates {} master_template {}}}} {extraTemplates {}}} {
     variable templates
     init_templates
     set settings [dict get $config -config]
@@ -62,6 +62,7 @@ proc ::ttrek::web::blog::render_page {config name fields {extraTemplates {}}} {
         home [url $config /] assets [dict get $config -prefix]/_assets]]
     dict set context navigation [rows_field $navigation]
     dict set context editing {BOOL 0}
+    dict set context allow_images [list BOOL [dict get $config -config blog_allow_images]]
     dict set context creating {BOOL 0}
     dict set context show_edit_controls {BOOL 1}
     dict set context create_url {S {}}

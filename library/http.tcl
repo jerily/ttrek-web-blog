@@ -116,9 +116,11 @@ proc ::ttrek::web::blog::view {config request context path} {
         set html [render_page $config index.html.jinja $fields]
     } else {
         set revisions {}
-        foreach revision [history $store $path] {
-            lappend revisions [dict create number [dict get $revision revision] \
-                created_at [dict get $revision created_at]]
+        if {[dict get $config -config blog_show_revisions]} {
+            foreach revision [history $store $path] {
+                lappend revisions [dict create number [dict get $revision revision] \
+                    created_at [dict get $revision created_at]]
+            }
         }
         set editUrl {}
         if {[authorized $config $request $context edit $path]} {
@@ -142,7 +144,7 @@ proc ::ttrek::web::blog::view {config request context path} {
 }
 
 proc ::ttrek::web::blog::create_url {config parent} {
-    if {[dict get $config -authorize] eq {} || ![dict get $config -config allow_create]} {return {}}
+    if {[dict get $config -authorize] eq {} || ![dict get $config -config blog_allow_create]} {return {}}
     return [dict get $config -prefix]/_new[string trimright $parent /]
 }
 
@@ -188,7 +190,7 @@ proc ::ttrek::web::blog::new {config request context parent} {
         set picker [::ttrek::web::files::picker_html [dict get $config -files] {mode both visibility public multiple true name attachment} $request $context]
         dict set fields attachment_picker [list S $picker]
     }
-    dict set fields editing {BOOL 1}
+    dict set fields editing [list BOOL [dict get $config -config blog_include_editor]]
     dict set fields creating {BOOL 1}
     response 200 [render_page $config edit.html.jinja $fields]
 }
@@ -235,7 +237,7 @@ proc ::ttrek::web::blog::edit {config request context path} {
         dict set fields attachments [attachment_rows [dict get $config -files] $path]
         dict set fields attachment_picker [list S $picker]
     }
-    dict set fields editing {BOOL 1}
+    dict set fields editing [list BOOL [dict get $config -config blog_include_editor]]
     response 200 [render_page $config edit.html.jinja $fields]
 }
 
@@ -272,8 +274,12 @@ proc ::ttrek::web::blog::dispatch {config action request context params} {
 # Hosts can share an image-aware safe Markdown renderer across packages.
 proc ::ttrek::web::blog::render_markdown {config markdown} {
     set command [dict get $config -render-markdown]
-    if {$command ne {}} {return [{*}$command $markdown]}
-    return [::cmark_gfm::render_gfm_html $markdown]
+    set images [dict get $config -config blog_allow_images]
+    if {$command ne {}} {
+        set html [{*}$command $markdown]
+        if {$images} {return $html}
+    }
+    return [::cmark_gfm::render_gfm_html $markdown -images [expr {$images ? "on" : "off"}]]
 }
 
 # Prepare this page's attachment links and IDs for the reader and editor templates.

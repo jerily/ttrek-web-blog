@@ -73,7 +73,7 @@ entry point; hosts invoke it explicitly before importing blog content.
 
 ## Browser creation
 
-Enable browser creation with `-config {allow_create true}` on the mount, alongside
+Enable browser creation with `-config {blog_allow_create true}` on the mount, alongside
 both editor callbacks. The flag defaults to `false` and must be a boolean. It does
 not enable editing by itself. The index and item pages show **New post** in edit
 mode; the form uses the existing local Markdown editor. Creation is authorized,
@@ -94,7 +94,7 @@ these tables. Version remains `0.1.0`; there are no legacy-table reads, migratio
 or compatibility wrappers. Initialize the new schema explicitly and import the
 desired sources; old browser revisions are not copied automatically.
 
-The repository contains `assets/`, `frontend/`, third-party licenses, `package.json`,
+The repository contains `templates/`, `assets/`, `frontend/`, third-party licenses, `package.json`,
 `package-lock.json`, and `rollup.config.mjs`. Rebuild its editor with `npm ci` and
 `npm run build` in this repository. Node is unnecessary for installation/runtime.
 
@@ -107,7 +107,7 @@ Run `tclsh9.1 tests/all.tcl` with dependency packages discoverable. Tests cover 
 Public blog index, folder and post views, local editor assets, and optional editing routes.
 
 ### Protections
-The blog implementation binds SQL values, scopes every query, escapes metadata, uses safe cmark rendering, rejects invalid paths, checks authorization and CSRF, and prevents stale browser updates. Editing is disabled by default; creation additionally requires `allow_create true`.
+The blog implementation binds SQL values, scopes every query, escapes metadata, uses safe cmark rendering, rejects invalid paths, checks authorization and CSRF, and prevents stale browser updates. Editing is disabled by default; creation additionally requires `blog_allow_create true`.
 
 ### Pending
 The host owns production authentication, TLS, transport limits and rate limiting. RSS, tags, author profiles, drafts, scheduling and pagination are outside this initial package.

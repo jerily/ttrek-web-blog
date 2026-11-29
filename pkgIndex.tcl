@@ -4,13 +4,13 @@
 
 # Register the package and load its dependencies.
 if {![package vsatisfies [package provide Tcl] 8.6-10]} {return}
-package ifneeded ttrek-web-blog 1.1.1 [list source [file join $dir library ttrek-web-blog.tcl]]
+package ifneeded ttrek-web-blog 2.0.0 [list source [file join $dir library ttrek-web-blog.tcl]]
 
 # Locate the manifest without loading application services.
-package ifneeded ttrek-web-blog::manifest 1.1.1 [list apply {{dir} {
-    package require ttrek-web-core 0.2.6
+package ifneeded ttrek-web-blog::manifest 2.0.0 [list apply {{dir} {
+    package require ttrek-web-core 0.2.7
     ::ttrek::web::core::register ttrek-web-blog $dir
-    package provide ttrek-web-blog::manifest 1.1.1
+    package provide ttrek-web-blog::manifest 2.0.0
 }} $dir]
 
 package ifneeded ttrek-web-blog::handler 1.0 [list source [file join $dir library handler.tcl]]
