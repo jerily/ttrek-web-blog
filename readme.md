@@ -63,7 +63,7 @@ The saved title supplies the visible post heading. Rendering omits a leading Mar
 
 Public commands are `create`, `initdb`, `sync`, `load`, `posts`, `history`, `add`, `save` and `mount`. `posts store` returns active post dictionaries ordered by `published_at DESC, path ASC`. `save` requires the expected revision. `add store /parent title markdown YYYY-MM-DD` creates a post at a date-and-title-derived URL with revision 1. The date must be a real calendar date; it orders posts without scheduling publication.
 
-Mount options, authorization/CSRF callbacks and `/_assets`/`/_edit` route conventions are documented in [MOUNTING.md](MOUNTING.md). Lexical supplies rich editing for its supported Markdown subset and preserves tables, code and other unsupported constructs in source mode.
+Mount options, authorization/CSRF callbacks and `/_assets`/`/_edit` route conventions are documented in [MOUNTING.md](MOUNTING.md). Use **Insert table** to edit GFM tables and **Insert attachment image** to embed existing or newly selected image attachments. Click an image to edit its alt text. Unsupported Markdown opens in source mode.
 
 Mount accepts `-config [dict create master_template $trustedTemplateSource]` to
 replace the package page layout for that instance. The optional `templates` config
