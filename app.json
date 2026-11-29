@@ -2,6 +2,11 @@
   "format": "ttrek-web-app/1",
   "package": "ttrek-web-blog",
   "summary": "Mount editable blog content.",
+  "safeInterp": {
+    "command": "blog",
+    "target": "::ttrek::web::blog::safe_interp_blog",
+    "binding": "instances"
+  },
   "mount": {
     "command": "::ttrek::web::blog::mount",
     "prefix": {
