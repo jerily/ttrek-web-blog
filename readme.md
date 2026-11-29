@@ -32,7 +32,7 @@
 Install from the public ttrek registry:
 
 ```sh
-ttrek install -y ttrek-web-blog@1.1.0
+ttrek install -y ttrek-web-blog@1.1.1
 ```
 
 Requires the native dependencies listed above, matching the Tcl interpreter ABI. No native code or JavaScript build is needed:
