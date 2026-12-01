@@ -29,10 +29,10 @@
 
 `ttrek.json` directly declares Tcl, `tpersist`, `tpathexp`, `cmark-gfm-tcl`, `jinja2-tcl`, `tjson`, and `tdbcsqlite3`. The public registry supplies these dependencies. No wiki installation is required.
 
-Install from the public ttrek registry:
+Install from the private ttrek registry:
 
 ```sh
-ttrek install -y ttrek-web-blog@1.1.1
+ttrek install -y ttrek-web-blog@2.1.0
 ```
 
 Requires the native dependencies listed above, matching the Tcl interpreter ABI. No native code or JavaScript build is needed:
@@ -42,20 +42,20 @@ cmake -S . -B build -DTCLSH=tclsh9.1
 cmake --install build --prefix "$PWD/stage"
 ```
 
-Installation creates `stage/lib/ttrek-web-blog1.1.0`. Put that directory (or `stage/lib`) and dependency packages on the Tcl search path.
+Installation creates `stage/lib/ttrek-web-blog2.1.0`. Put that directory (or `stage/lib`) and dependency packages on the Tcl search path.
 
 ```tcl
 package require ttrek-web-blog
 set db [::tpersist::db_connect -database company.sqlite -autobegin 0]
 ::ttrek::web::blog::initdb $db
 set blog [::ttrek::web::blog::create -connection $db -domain example.com -title Journal]
-::ttrek::web::blog::sync $blog ./content/blog
+::ttrek::web::blog::sync $blog
 set router [::tpathexp::router]
 ::ttrek::web::blog::mount $router -store $blog -prefix /blog
 puts [dict get [$router dispatch {method GET path /blog}] body]
 ```
 
-Use filenames such as `2026-11-05-launch.md` containing `# Launch`. The resulting path is `/2026-11-05-launch`, beneath the configured mount prefix. Nested source directories retain their slug hierarchy; the main blog index lists all active posts newest first, regardless of folder. Dates must be real calendar dates in `YYYY-MM-DD` form. A malformed filename aborts the import. Dates order posts; they do not schedule future publication. All successfully imported posts are public immediately.
+`sync store ?directory?` imports Markdown recursively from `content/` in the working directory by default. Pass `content/blog` to select that subtree. Use filenames such as `2026-11-05-launch.md` containing `# Launch`. The resulting path is `/2026-11-05-launch`, beneath the configured mount prefix. Nested source directories retain their slug hierarchy; the main blog index lists all active posts newest first, regardless of folder. Dates must be real calendar dates in `YYYY-MM-DD` form. A malformed filename aborts the import. Dates order posts; they do not schedule future publication. All successfully imported posts are public immediately.
 
 The title comes from the first Markdown heading or filename stem after removing its date prefix. Renaming a heading changes the imported URL; browser title edits keep it stable. A source change supersedes browser edits and retains them in history; unchanged sources preserve browser edits.
 

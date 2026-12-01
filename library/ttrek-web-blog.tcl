@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT.
 
 # Load the blog package and its storage dependencies.
-package require -exact ttrek-web-blog::manifest 2.0.0
+package require -exact ttrek-web-blog::manifest 2.1.0
 package require Tcl
 package require tpersist
 package require cmark_gfm 0.1.1
@@ -21,4 +21,4 @@ source [file join $::ttrek::web::blog::root library initdb.tcl]
 source [file join $::ttrek::web::blog::root library templates.tcl]
 source [file join $::ttrek::web::blog::root library http.tcl]
 source [file join $::ttrek::web::blog::root library mount.tcl]
-package provide ttrek-web-blog 2.0.0
+package provide ttrek-web-blog 2.1.0

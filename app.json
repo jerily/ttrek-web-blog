@@ -33,6 +33,7 @@
     }
   },
   "inputs": {
+    "settings.blog_content_dir": {"type": "string", "default": "content", "summary": "Hosted Markdown source directory relative to the project, for example content/blog."},
     "settings.blog_allow_images": {"type": "boolean", "default": true, "summary": "Display images embedded in Markdown and enable the editor’s image picker when a files library is bound. For hosted uploads mount a files library directly under the blog."},
     "settings.blog_include_editor": {"type": "boolean", "default": true, "summary": "Load the visual Markdown editor on writing forms. Disable for a plain Markdown textarea."},
     "settings.blog_master_template": {"type": "string", "default": "", "summary": "Name of the project master layout under templates/. Include a body block."},

@@ -1,6 +1,6 @@
 {
   "name": "ttrek-web-blog",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "scripts": {},
   "dependencies": {
     "ttrek-web-core": "^0.2.7",

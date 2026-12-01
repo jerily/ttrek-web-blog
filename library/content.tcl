@@ -209,7 +209,7 @@ proc ::ttrek::web::blog::scan {store directory relative parent itemsVar} {
     }
 }
 
-proc ::ttrek::web::blog::sync {store directory} {
+proc ::ttrek::web::blog::sync {store {directory content}} {
     if {![file isdirectory $directory] || [file type $directory] eq "link"} {
         fail 400 "content source must be an existing directory"
     }
