@@ -240,6 +240,7 @@ proc ::ttrek::web::blog::edit {config request context path} {
 # Route content requests and translate expected validation and access errors.
 proc ::ttrek::web::blog::dispatch {config action request context params} {
     try {
+        set config [::ttrek::web::core::bind_layout_context $config $request $context]
         # Evaluate trusted host properties once per request, keeping mounts isolated.
         set callback [dict get $config -context]
         if {$action ne "asset" && $callback ne {}} {

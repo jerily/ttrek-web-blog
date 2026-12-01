@@ -1,9 +1,9 @@
 {
   "name": "ttrek-web-blog",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "scripts": {},
   "dependencies": {
-    "ttrek-web-core": "^0.2.7",
+    "ttrek-web-core": "^0.2.10",
     "tcl": ">=8.6.0,<10.0.0",
     "tpersist": "^0.1.4",
     "tpathexp": "^1.1.0",
