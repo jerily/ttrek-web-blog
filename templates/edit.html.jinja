@@ -1,0 +1,71 @@
+{% extends 'layout-page.html.jinja' %}
+{% block body %}{% include "widgets.jinja" %}
+<h1>{{ title }}</h1>
+<p>{{ widget("blog_ui:save_publishes_a_new_revision_the_source_directory_is") }}</p>
+<form method="post">
+  {% if editing %}<span hidden data-editor-copy
+    data-add_column_after="{{ widget('blog_ui:add_column_after') }}"
+    data-add_row_below="{{ widget('blog_ui:add_row_below') }}"
+    data-align_column_left="{{ widget('blog_ui:align_column_left') }}"
+    data-align_column_right="{{ widget('blog_ui:align_column_right') }}"
+    data-block_style="{{ widget('blog_ui:block_style') }}"
+    data-bold="{{ widget('blog_ui:bold') }}"
+    data-center_column="{{ widget('blog_ui:center_column') }}"
+    data-create_or_edit_link="{{ widget('blog_ui:create_or_edit_link') }}"
+    data-delete_column="{{ widget('blog_ui:delete_column') }}"
+    data-delete_row="{{ widget('blog_ui:delete_row') }}"
+    data-delete_table="{{ widget('blog_ui:delete_table') }}"
+    data-edit_markdown_source="{{ widget('blog_ui:edit_markdown_source') }}"
+    data-edit_this_document_in_markdown_source_to_preserve_its="{{ widget('blog_ui:edit_this_document_in_markdown_source_to_preserve_its') }}"
+    data-heading_1="{{ widget('blog_ui:heading_1') }}"
+    data-heading_2="{{ widget('blog_ui:heading_2') }}"
+    data-heading_3="{{ widget('blog_ui:heading_3') }}"
+    data-image="{{ widget('blog_ui:image') }}"
+    data-insert_image="{{ widget('blog_ui:insert_image') }}"
+    data-insert_table="{{ widget('blog_ui:insert_table') }}"
+    data-italic="{{ widget('blog_ui:italic') }}"
+    data-link="{{ widget('blog_ui:link') }}"
+    data-link_text="{{ widget('blog_ui:link_text') }}"
+    data-markdown="{{ widget('blog_ui:markdown') }}"
+    data-markdown_editor="{{ widget('blog_ui:markdown_editor') }}"
+    data-markdown_editor_controls="{{ widget('blog_ui:markdown_editor_controls') }}"
+    data-normal="{{ widget('blog_ui:normal') }}"
+    data-ordered_list="{{ widget('blog_ui:ordered_list') }}"
+    data-preview="{{ widget('blog_ui:preview') }}"
+    data-quote="{{ widget('blog_ui:quote') }}"
+    data-redo="{{ widget('blog_ui:redo') }}"
+    data-reset_column_alignment="{{ widget('blog_ui:reset_column_alignment') }}"
+    data-return_to_rich_editor="{{ widget('blog_ui:return_to_rich_editor') }}"
+    data-table="{{ widget('blog_ui:table') }}"
+    data-table_actions="{{ widget('blog_ui:table_actions') }}"
+    data-undo="{{ widget('blog_ui:undo') }}"
+    data-unordered_list="{{ widget('blog_ui:unordered_list') }}"
+    data-url="{{ widget('blog_ui:url') }}"></span>{% endif %}
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if not creating %}<input type="hidden" name="revision" value="{{ revision }}">{% endif %}
+  <label>{{ widget("blog_ui:title") }}<input name="title" value="{{ item_title }}" maxlength="300" required></label>
+  {% if creating %}<label>{{ widget("blog_ui:publication_date") }}<input type="date" name="published_at" value="{{ published_at }}" required></label>{% endif %}
+  <label for="markdown">{{ widget("blog_ui:content") }}</label>
+  <textarea id="markdown" name="markdown" rows="20"{% if editing %} data-markdown-editor{% endif %}>{{ markdown }}</textarea>
+  {% if widget("image_picker") %}
+  {{ widget("image_picker") }}
+  <p data-image-feedback tabindex="-1" role="alert" hidden>{{ widget("blog_ui:an_image_in_the_text_is_no_longer_selected") }}</p>
+  {% endif %}
+  {% if widget("attachment_picker") %}{{ widget("attachment_picker") }}{% endif %}
+  {% if attachments %}
+  <fieldset class="saved-attachments">
+    <legend>{{ widget("blog_ui:current_attachments") }}</legend>
+    <ul>
+      {% for file in attachments %}
+      <li data-attached-file data-id="{{ file.id }}" data-url="{{ file.url }}" data-filename="{{ file.name }}" data-mime="{{ file.mime }}">
+        <a href="{{ file.url }}">{{ file.name }}</a>
+        <label><input type="radio" name="remove_attachment" value="{{ file.id }}" aria-label="{{ widget("blog_ui:remove_name_on_save") | replace("%name%", file.name | e) }}">{{ widget("blog_ui:remove") }}</label>
+      </li>
+      {% endfor %}
+    </ul>
+    <label><input type="radio" name="remove_attachment" value="" checked>{{ widget("blog_ui:keep_all_attachments") }}<span class="undo-removal"> {{ widget("blog_ui:undo_removal") }}</span></label>
+  </fieldset>
+  {% endif %}
+  <div class="actions"><button type="submit">{% if creating %}{{ widget("blog_ui:publish_post") }}{% else %}{{ widget("blog_ui:publish_revision") }}{% endif %}</button><a href="{{ cancel }}">{{ widget("blog_ui:cancel") }}</a></div>
+</form>
+{% endblock %}

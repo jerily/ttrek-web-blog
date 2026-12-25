@@ -1,0 +1,7 @@
+{% include "widgets.jinja" %}<ul class="blog-recent-posts">
+{% for post in posts %}
+  <li><a href="{{ post.url }}">{{ post.title }}</a> <time datetime="{{ post.date }}">{{ post.date }}</time></li>
+{% else %}
+  <li>{{ widget("blog_ui:no_posts_yet") }}</li>
+{% endfor %}
+</ul>

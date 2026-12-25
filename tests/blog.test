@@ -1,0 +1,425 @@
+package require tcltest
+namespace import ::tcltest::*
+package require ttrek-web-blog
+
+::tcltest::test migration-history {validate the package migration chain} -body {
+    set dir [file join [file dirname [file dirname [file normalize [info script]]]] sql migrations]
+    set result {}
+    foreach file [lsort [glob -directory $dir *.json]] {
+        set fd [open $file]
+        try {set step [::tjson::json_to_simple [read $fd]]} finally {close $fd}
+        if {[dict get $step package] ne "ttrek-web-blog" ||
+            [file tail $file] ne "[dict get $step from]--[dict get $step to].json"} {error "Invalid migration"}
+        lappend result [dict get $step from] [dict get $step to] [llength [dict get $step operations]]
+    }
+    set result
+} -result {4.0.0 4.1.0 0}
+
+proc setup_blog {} {
+    set ::sourceDir [makeDirectory blog-source]
+    foreach {name text} {2026-01-01-one.md {# One} 2026-02-01-two.md {# Two}} {
+        set f [open [file join $::sourceDir $name] w]; puts $f $text; close $f
+    }
+    set ::db [::tpersist::db_connect -database :memory: -autobegin 0]
+    ::ttrek::web::blog::initdb $::db
+    set ::blog [::ttrek::web::blog::create -connection $::db]
+    ::ttrek::web::blog::sync $::blog $::sourceDir
+    set ::router [::tpathexp::router]
+    dict get [::ttrek::web::blog::mount $::router [dict create options [dict create -store $::blog]]] service
+}
+proc cleanup_blog {} {
+    $::router destroy
+    ::tpersist::db_disconnect $::db
+    removeDirectory $::sourceDir
+}
+
+test blog-1 {posts are listed newest first and domains stay independent} -setup setup_blog -body {
+    set other [::ttrek::web::blog::create -connection $db -domain other.test]
+    ::ttrek::web::blog::sync $other $sourceDir
+    ::ttrek::web::blog::save $other /2026-01-01-one Other Changed 1
+    set titles {}
+    foreach post [::ttrek::web::blog::posts $blog] {lappend titles [dict get $post title]}
+    list $titles [dict get [::ttrek::web::blog::load $other /2026-01-01-one] title] \
+        [dict get [::ttrek::web::blog::load $blog /2026-01-01-one] title]
+} -cleanup cleanup_blog -result {{Two One} Other One}
+
+test blog-2 {blog index, post, and assets share mount conventions} -setup setup_blog -body {
+    set body [dict get [$router dispatch {method GET path /blog}] body]
+    list [expr {[string first /2026-02-01-two $body] < [string first /2026-01-01-one $body]}] \
+        [dict get [$router dispatch {method GET path /blog/2026-01-01-one}] statusCode] \
+        [dict get [$router dispatch {method HEAD path /blog/_assets/style.css}] body]
+} -cleanup cleanup_blog -result {1 200 {}}
+
+test blog-recent-posts {read active posts in this blog with a bounded, stable ordering and mounted links} -setup setup_blog -body {
+    set mount [dict get [::ttrek::web::blog::mount $router [dict create prefix /journal options [dict create -store $blog]]] service]
+    set other [::ttrek::web::blog::create -connection $db -domain other.test]
+    ::ttrek::web::blog::sync $other $sourceDir
+    ::ttrek::web::blog::add $other / Foreign markdown 2030-01-01
+    file delete [file join $sourceDir 2026-02-01-two.md]
+    ::ttrek::web::blog::sync $blog $sourceDir
+    ::ttrek::web::blog::add $blog / {News & notes} markdown 2026-01-25
+    ::ttrek::web::blog::add $blog / Later markdown 2026-01-25
+    set query [::ttrek::web::blog::recent_posts_query $mount {limit 2} {} {}]
+    set rows [dict get [::tpersist::db_execute $db $query] rows]
+    set fields [::ttrek::web::blog::recent_posts_fields $mount $rows]
+    set partial [dict get [::ttrek::web::blog::page_templates $mount] recent-posts.html.jinja]
+    set json [::tjson::typed_to_json [list M $fields]]
+    set html [::jinja2::render $partial $json -templates [::ttrek::web::core::widget_templates]]
+    list [lsort [dict keys [lindex $rows 0]]] [lmap row $rows {dict get $row title}] \
+        [string match {*href="/journal/2026-01-25-news-notes">News &amp; notes</a>*} $html]
+} -cleanup cleanup_blog -result {{path published_at title} {Later {News & notes}} 1}
+
+test blog-3 {invalid dates abort import without hiding posts} -setup setup_blog -body {
+    set f [open [file join $sourceDir 2026-02-30-bad.md] w]; puts $f {# Bad}; close $f
+    catch {::ttrek::web::blog::sync $blog $sourceDir} message options
+    list [dict get $options -errorcode] [llength [::ttrek::web::blog::posts $blog]]
+} -cleanup cleanup_blog -result {{WEB BLOG 400} 2}
+
+test blog-4 {removed posts disappear; edits preserve history} -setup setup_blog -body {
+    ::ttrek::web::blog::save $blog /2026-01-01-one One Revised 1
+    file delete [file join $sourceDir 2026-02-01-two.md]
+    ::ttrek::web::blog::sync $blog $sourceDir
+    list [llength [::ttrek::web::blog::posts $blog]] [dict get [::ttrek::web::blog::load $blog /2026-01-01-one] markdown] \
+        [llength [::ttrek::web::blog::history $blog /2026-01-01-one]]
+} -cleanup cleanup_blog -result {1 Revised 2}
+
+test blog-5 {headingless posts use the filename without duplicating its date} -setup setup_blog -body {
+    set f [open [file join $sourceDir 2026-03-01-Release.MD] w]
+    puts $f {A short release note.}; close $f
+    ::ttrek::web::blog::sync $blog $sourceDir
+    dict get [::ttrek::web::blog::load $blog /2026-03-01-release] title
+} -cleanup cleanup_blog -result Release
+
+test standalone-1 {package loads independently and creates only its own tables} -body {
+    set connection [::tpersist::db_connect -database :memory: -autobegin 0]
+    try {
+        ::ttrek::web::blog::initdb $connection
+        ::ttrek::web::blog::initdb $connection
+        set tables {}
+        foreach row [dict get [::tpersist::db_execute $connection [::tpersist::db_where [::tpersist::db_select sqlite_master -columns name] -expr {type = 'table'}]] rows] {
+            if {[string match web_* [dict get $row name]]} {lappend tables [dict get $row name]}
+        }
+        list [package provide ttrek-web-wiki] [namespace exists ::ttrek::web::content] [lsort $tables]
+    } finally {::tpersist::db_disconnect $connection}
+} -result {{} 0 {web_blog_items web_blog_revisions}}
+
+proc blog_authorize {request context action path} {dict exists $context editor}
+proc blog_csrf {action request context token} {
+    if {$action eq "issue"} {return test-token}
+    expr {$token eq "test-token"}
+}
+proc blog_post {{csrf test-token}} {
+    $::router dispatch [dict create method POST path /custom/_edit/2026-01-01-one \
+        headers {content-type application/x-www-form-urlencoded} \
+        body "title=Edited&markdown=Updated&revision=1&csrf=$csrf"] {editor 1}
+}
+
+test editor-1 {blog owns authorization, CSRF, revision checks and custom templates} -setup setup_blog -body {
+    dict get [::ttrek::web::blog::mount $router [dict create prefix /custom options [dict create -store $blog -authorize blog_authorize -csrf blog_csrf \
+        -config {master_template {<main data-host="blog">{% block body %}{% endblock %}</main>}}]]] service
+    set statuses {}
+    lappend statuses [dict get [$router dispatch {method GET path /custom/_edit/2026-01-01-one}] statusCode]
+    foreach path {/custom /custom/2026-01-01-one /custom/_edit/2026-01-01-one} {
+        set response [$router dispatch [dict create method GET path $path] {editor 1}]
+        if {![string match {*data-host="blog"*} [dict get $response body]]} {error "missing master"}
+        lappend statuses [dict get $response statusCode]
+    }
+    lappend statuses [dict get [blog_post wrong] statusCode] \
+        [dict get [blog_post] statusCode] [dict get [blog_post] statusCode] \
+        [dict get [::ttrek::web::blog::load $blog /2026-01-01-one] markdown] \
+        [llength [::ttrek::web::blog::history $blog /2026-01-01-one]]
+    set statuses
+} -cleanup cleanup_blog -result {403 200 200 200 403 303 409 Updated 2}
+
+test editor-2 {blog assets are local and reject traversal} -setup setup_blog -body {
+    set response [$router dispatch {method GET path /blog/_assets/style.css}]
+    list [dict get $response statusCode] [expr {[string length [dict get $response body]] > 1000}] \
+        [dict get [$router dispatch {method GET path /blog/%2e%2e}] statusCode] \
+        [dict get [$router dispatch {method GET path /blog/_edit/2026-01-01-one}] statusCode]
+} -cleanup cleanup_blog -result {200 1 400 404}
+
+test editor-3 {title-only edits update the visible heading without changing the URL or Markdown} -setup setup_blog -body {
+    dict get [::ttrek::web::blog::mount $router [dict create prefix /custom options [dict create -store $blog -authorize blog_authorize -csrf blog_csrf]]] service
+    set original [::ttrek::web::blog::load $blog /2026-01-01-one]
+    set result [$router dispatch [dict create method POST path /custom/_edit/2026-01-01-one \
+        headers {content-type application/x-www-form-urlencoded} \
+        body {title=Renamed+%26+%3Ctitle%3E&markdown=%23+One%0A&revision=1&csrf=test-token}] {editor 1}]
+    set item [::ttrek::web::blog::load $blog /2026-01-01-one]
+    set body [dict get [$router dispatch {method GET path /custom/2026-01-01-one}] body]
+    set index [dict get [$router dispatch {method GET path /custom}] body]
+    list [dict get $result statusCode] [dict get $result headers location] \
+        [dict get $item path] [dict get $item title] [dict get $item revision] \
+        [expr {[dict get $item markdown] eq [dict get $original markdown]}] \
+        [string match {*<h1>Renamed &amp; &lt;title&gt;</h1>*} $body] \
+        [string match {*<h1>One</h1>*} $body] \
+        [string match {*href="/custom/2026-01-01-one"*<h2>Renamed &amp; &lt;title&gt;</h2>*} $index]
+} -cleanup cleanup_blog -result {303 /custom/2026-01-01-one /2026-01-01-one {Renamed & <title>} 2 1 1 0 1}
+
+test templates-title {only a leading Markdown H1 is replaced by the saved title} -setup setup_blog -body {
+    set revision 1
+    set results {}
+    foreach markdown [list "# Old\n\n# Section\n\nBody.\n" \
+            "Old\nheading\n===\n\n# Section\n\nBody.\n" "Paragraph.\n\n# Section\n\nBody.\n"] {
+        ::ttrek::web::blog::save $blog /2026-01-01-one Renamed $markdown $revision
+        incr revision
+        set body [dict get [$router dispatch {method GET path /blog/2026-01-01-one}] body]
+        lappend results [regexp -all {<h1>} $body] \
+            [string match {*<h1>Renamed</h1>*<h1>Section</h1>*<p>Body.</p>*} $body]
+    }
+    lappend results [string match {*<p>Paragraph.</p>*} $body]
+} -cleanup cleanup_blog -result {2 1 2 1 2 1 1}
+
+
+proc mount_creation_blog {{enabled true}} {
+    dict get [::ttrek::web::blog::mount $::router [dict create prefix /custom options [dict create -store $::blog \
+        -authorize ::blog_authorize -csrf ::blog_csrf -config [dict create blog_allow_create $enabled]]]] service
+}
+proc post_creation_blog {{body {title=New+Page&markdown=%23+New+Page%0D%0A%0D%0ABrowser&csrf=test-token&published_at=2026-11-06}}} {
+    $::router dispatch [dict create method POST path /custom/_new \
+        headers {content-type application/x-www-form-urlencoded} body $body] {editor 1}
+}
+
+test creation-1 {new items require the feature flag and editor callbacks} -setup setup_blog -body {
+    dict get [::ttrek::web::blog::mount $router [dict create prefix /readonly options [dict create -store $blog -config {blog_allow_create true}]]] service
+    mount_creation_blog false
+    set statuses {}
+    foreach prefix {/readonly /custom} {
+        foreach method {GET POST} {
+            lappend statuses [dict get [$router dispatch [dict create method $method path $prefix/_new] {editor 1}] statusCode]
+        }
+        lappend statuses [string match {*href="*/_new"*} [dict get [$router dispatch [dict create method GET path $prefix]] body]]
+    }
+    set statuses
+} -cleanup cleanup_blog -result {404 404 0 404 404 0}
+
+test creation-2 {authorized forms publish revision one, redirect and reject duplicates} -setup setup_blog -body {
+    mount_creation_blog
+    set denied [$router dispatch {method GET path /custom/_new}]
+    set form [$router dispatch {method GET path /custom/_new} {editor 1}]
+    set result [post_creation_blog]
+    set item [::ttrek::web::blog::load $blog /2026-11-06-new-page]
+    list [dict get $denied statusCode] [dict get $form statusCode] \
+        [expr {[string first [dict get [::ttrek::web::components::resolve markdown-editor] module] [dict get $form body]] >= 0}] \
+        [string match {*name="revision"*} [dict get $form body]] \
+        [dict get $result statusCode] [dict get $result headers location] \
+        [dict get $item revision] [dict get $item source_path] \
+        [dict get $item markdown] [llength [::ttrek::web::blog::history $blog /2026-11-06-new-page]] \
+        [dict get [post_creation_blog] statusCode]
+} -cleanup cleanup_blog -result [list 403 200 1 0 303 /custom/2026-11-06-new-page 1 {} "# New Page\n\nBrowser" 1 409]
+
+test creation-3 {authorization, CSRF, malformed forms and metadata validation reject writes} -setup setup_blog -body {
+    mount_creation_blog
+    set result [list [dict get [$router dispatch {method POST path /custom/_new}] statusCode]]
+    foreach body {
+        {title=Denied&markdown=x&csrf=wrong&published_at=2026-11-06}
+        {title=&markdown=x&csrf=test-token&published_at=2026-11-06}
+        {title=x&title=y&markdown=x&csrf=test-token&published_at=2026-11-06}
+        {title=x&csrf=test-token&published_at=2026-11-06}
+        {title=%00&markdown=x&csrf=test-token&published_at=2026-11-06}
+    } {lappend result [dict get [post_creation_blog $body] statusCode]}
+    lappend result [llength [::ttrek::web::blog::history $blog /2026-11-06-new-page]]
+    set result
+} -cleanup cleanup_blog -result {403 403 400 400 400 400 0}
+
+test creation-4 {browser pages survive sync and remain isolated by domain} -setup setup_blog -body {
+    ::ttrek::web::blog::add $blog / {New Page} Browser 2026-11-06
+    ::ttrek::web::blog::sync $blog $sourceDir
+    set other [::ttrek::web::blog::create -connection $db -domain other.test]
+    catch {::ttrek::web::blog::load $other /2026-11-06-new-page} message options
+    list [dict get [::ttrek::web::blog::load $blog /2026-11-06-new-page] markdown] \
+        [dict get $options -errorcode] [llength [::ttrek::web::blog::history $blog /2026-11-06-new-page]]
+} -cleanup cleanup_blog -result {Browser {WEB BLOG 404} 1}
+
+test creation-5 {source collisions with browser content fail without replacing revisions} -setup setup_blog -body {
+    ::ttrek::web::blog::add $blog / {New Page} Browser 2026-11-06
+    set channel [open [file join $sourceDir 2026-11-06-new.md] w]
+    puts $channel {# New Page}; close $channel
+    catch {::ttrek::web::blog::sync $blog $sourceDir} message options
+    list [dict get $options -errorcode] [dict get [::ttrek::web::blog::load $blog /2026-11-06-new-page] markdown]
+} -cleanup cleanup_blog -result {{WEB BLOG 409} Browser}
+
+test creation-6 {post dates are validated and new posts participate in chronological ordering} -setup setup_blog -body {
+    mount_creation_blog
+    set statuses {}
+    foreach date {2026-02-30 2026-13-01 26-01-01 {}} {
+        lappend statuses [dict get [post_creation_blog "title=New&markdown=x&csrf=test-token&published_at=$date"] statusCode]
+    }
+    post_creation_blog
+    set newest [lindex [::ttrek::web::blog::posts $blog] 0]
+    list $statuses [dict get $newest path] [dict get $newest published_at]
+} -cleanup cleanup_blog -result {{400 400 400 400} /2026-11-06-new-page 2026-11-06}
+
+
+proc host_properties {request context} {
+    dict create show_edit_controls [list BOOL [dict exists $context member]] \
+        host_label [list S [dict get $request path]]
+}
+test host-context-1 {host properties can hide controls but cannot override authorization; mounts stay isolated} -setup setup_blog -body {
+    dict get [::ttrek::web::blog::mount $router [dict create prefix /dynamic options [dict create -store $blog \
+        -authorize blog_authorize -csrf blog_csrf -context host_properties \
+        -config {blog_allow_create true master_template {<header>{{ host_label }}</header>{% block body %}{% endblock %}}}]]] service
+    dict get [::ttrek::web::blog::mount $router [dict create prefix /plain options [dict create -store $blog \
+        -authorize blog_authorize -csrf blog_csrf -config {blog_allow_create true}]]] service
+    set result {}
+    foreach context {{} {member yes} {member yes editor 1} {editor 1}} {
+        set body [dict get [$router dispatch {method GET path /dynamic/2026-01-01-one} $context] body]
+        lappend result [expr {[string first {/dynamic/_edit} $body] >= 0}] \
+            [expr {[string first {/dynamic/_new} $body] >= 0}] \
+            [expr {[string first {<header>/dynamic/2026-01-01-one</header>} $body] >= 0}]
+    }
+    set body [dict get [$router dispatch {method GET path /plain/2026-01-01-one}] body]
+    lappend result [expr {[string first {/plain/_edit} $body] >= 0}] \
+        [expr {[string first {/plain/_new} $body] >= 0}] \
+        [dict get [$router dispatch {method GET path /dynamic/_edit/2026-01-01-one}] statusCode]
+    set result
+} -cleanup cleanup_blog -result {0 0 1 0 0 1 1 1 1 0 0 1 0 0 403}
+
+# Submit a URL-encoded form to this test's editor mount.
+proc blog_attachment_post {path body} {
+    $::router dispatch [dict create method POST path /desk$path \
+        headers {content-type application/x-www-form-urlencoded} body $body] {editor 1}
+}
+
+test attachment-form-1 {an empty selection or legacy form succeeds and a malformed selection changes no revision} -setup setup_blog -body {
+    dict get [::ttrek::web::blog::mount $router [dict create prefix /desk options [dict create -store $blog -authorize blog_authorize -csrf blog_csrf -config {blog_allow_create true}]]] service
+    set new {title=Guide&markdown=Original&csrf=test-token&published_at=2026-11-28}
+    set edit {title=Guide&markdown=Updated&revision=1&csrf=test-token}
+    list [dict get [blog_attachment_post /_new "$new&attachment="] statusCode] \
+        [dict get [blog_attachment_post /_edit/2026-11-28-guide "$edit&attachment=wrong"] statusCode] \
+        [dict get [blog_attachment_post /_edit/2026-11-28-guide "$edit&attachment=&attachment="] statusCode] \
+        [dict get [::ttrek::web::blog::load $blog /2026-11-28-guide] revision] \
+        [dict get [blog_attachment_post /_edit/2026-11-28-guide $edit] statusCode]
+} -cleanup cleanup_blog -result {303 400 400 1 303}
+
+# Content-only installations can run this suite without the optional file service.
+testConstraint attachmentLibrary [expr {[llength [package versions ttrek-web-files]] > 0}]
+
+# Keep PDF bytes in memory while exercising the real file metadata and routes.
+proc blog_test_objects {operation bucket key args} {
+    switch -- $operation {
+        put {dict set ::attachment_objects $key [lindex $args 0]}
+        get {return [dict get $::attachment_objects $key]}
+        delete {dict unset ::attachment_objects $key}
+    }
+}
+
+# Mount the file library and content editor on one SQLite connection with a fixture editor.
+proc setup_blog_attachments {} {
+    setup_blog
+    package require ttrek-web-files
+    ::ttrek::web::files::initdb $::db
+    set ::attachment_objects {}
+    set ::files [::ttrek::web::files::create -storage-id blog-files -connection $::db -scope notes -bucket test -storage blog_test_objects]
+    set fileMount [dict get [::ttrek::web::files::mount $::router [dict create prefix /desk/files options [dict create -store $::files \
+        -user {-store {} -session-cookie {}} -read-authorize [list ::ttrek::web::blog::published_file $::blog $::files]]]] service]
+    dict get [::ttrek::web::blog::mount $::router [dict create prefix /desk options [dict create -store $::blog -authorize blog_authorize -csrf blog_csrf \
+        -files $fileMount -config {blog_allow_create true}]]] service
+    rename ::ttrek::web::files::current_owner ::ttrek::web::files::saved_current_owner
+    interp alias {} ::ttrek::web::files::current_owner {} apply {{mount request context} {
+        expr {$context eq {} ? "" : "editor"}
+    }}
+}
+
+# Restore real account lookup and close this test's router and database.
+proc cleanup_blog_attachments {} {
+    rename ::ttrek::web::files::current_owner {}
+    rename ::ttrek::web::files::saved_current_owner ::ttrek::web::files::current_owner
+    cleanup_blog
+}
+
+test attachment-route-1 {owned files publish through this library and foreign files roll back the content transaction} \
+        -constraints attachmentLibrary -setup setup_blog_attachments -body {
+    set mine [dict get [::ttrek::web::files::accept $files editor guide.pdf application/pdf {%PDF-1.7}] id]
+    set foreign [dict get [::ttrek::web::files::accept $files other private.pdf application/pdf {%PDF-1.7}] id]
+    set new {title=Guide&markdown=Original&csrf=test-token&published_at=2026-11-28}
+    set edit {title=Guide&markdown=Updated&revision=1&csrf=test-token}
+    set rejected [blog_attachment_post /_new "$new&attachment=$foreign"]
+    set missing [catch {::ttrek::web::blog::load $blog /2026-11-28-guide} message options]
+    set created [blog_attachment_post /_new "$new&attachment=$mine"]
+    set rejectedEdit [blog_attachment_post /_edit/2026-11-28-guide "$edit&attachment=$foreign"]
+    set page [::ttrek::web::blog::load $blog /2026-11-28-guide]
+    set rendered [dict get [$router dispatch {method GET path /desk/2026-11-28-guide}] body]
+    list [dict get $rejected statusCode] $missing [dict get $options -errorcode] \
+        [dict get $created headers location] [dict get $rejectedEdit statusCode] \
+        [dict get $page revision] [dict get $page markdown] \
+        [::ttrek::web::files::targets $files $mine] [::ttrek::web::files::targets $files $foreign] \
+        [string match "*href=\"/desk/files/read/$mine\"*guide.pdf*" $rendered]
+} -cleanup cleanup_blog_attachments -result {404 1 {WEB BLOG 404} /desk/2026-11-28-guide 404 1 Original /2026-11-28-guide {} 1}
+
+test attachment-image-editor {a saved image can be reused by a second editor and only explicit Markdown embeds it} \
+        -constraints attachmentLibrary -setup setup_blog_attachments -body {
+    set png [binary decode base64 iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAOaC+ZkAAAAASUVORK5CYII=]
+    set photo [dict get [::ttrek::web::files::accept $files contributor {Cover & photo.png} image/png $png] id]
+    set pdf [dict get [::ttrek::web::files::accept $files editor guide.pdf application/pdf {%PDF-1.7}] id]
+    blog_attachment_post /_new "title=Guide&markdown=Original&csrf=test-token&published_at=2026-11-28&attachment=$pdf"
+    ::ttrek::web::files::attach $files contributor $photo /2026-11-28-guide
+    set url /desk/files/read/$photo
+    set reader [dict get [$router dispatch {method GET path /desk/2026-11-28-guide}] body]
+    set create [dict get [$router dispatch {method GET path /desk/_new} {editor 1}] body]
+    set body [dict get [$router dispatch {method GET path /desk/_edit/2026-11-28-guide} {editor 1}] body]
+    set savedImage 0
+    foreach row [regexp -all -inline {<[^<>]+data-attached-file[^<>]*>} $body] {
+        if {[string first "data-url=\"$url\"" $row] >= 0 &&
+            [string first {data-mime="image/png"} $row] >= 0} {set savedImage 1}
+    }
+    set edit "title=Guide&markdown=Figure%3A%20%21%5BDiagram%5D($url)&revision=1&csrf=test-token"
+    set saved [blog_attachment_post /_edit/2026-11-28-guide $edit]
+    set revised [dict get [$router dispatch {method GET path /desk/2026-11-28-guide}] body]
+    list [string match {*data-files-image-picker*} $create] [string match {*data-files-image-picker*} $body] $savedImage \
+        [string match "*<summary*Attachments*<a href=\"$url\"*</details>*<p>Original</p>*" $reader] \
+        [string match "*<img src=\"$url\"*" $reader] [dict get $saved statusCode] \
+        [regexp -all "<img src=\"$url\"" $revised] [regexp -all "href=\"$url\"" $revised]
+} -cleanup cleanup_blog_attachments -result {1 1 1 1 0 303 1 1}
+
+test attachment-detach {only a valid save on the attached page removes its public link and keeps the owner's bytes} \
+        -constraints attachmentLibrary -setup setup_blog_attachments -body {
+    set bytes "%PDF-1.7\nOriginal"
+    set id [dict get [::ttrek::web::files::accept $files editor guide.pdf application/pdf $bytes] id]
+    set new {title=Guide&markdown=Original&csrf=test-token&published_at=2026-11-28}
+    blog_attachment_post /_new "$new&attachment=$id"
+    set edit "title=Guide&markdown=Original&revision=1&csrf=test-token&remove_attachment=$id"
+    set read [dict create method GET path /desk/files/read/$id]
+    set editor [dict create method GET path /desk/_edit/2026-11-28-guide]
+    set before [dict get [$router dispatch $editor {editor 1}] body]
+    set denied [$router dispatch [dict replace $editor method POST \
+        headers {content-type application/x-www-form-urlencoded} body $edit]]
+    set wrongPage [blog_attachment_post /_edit/2026-01-01-one $edit]
+    set invalidCsrf [blog_attachment_post /_edit/2026-11-28-guide [string map {test-token wrong-token} $edit]]
+    set stale [blog_attachment_post /_edit/2026-11-28-guide [string map {revision=1 revision=2} $edit]]
+    set malformed [blog_attachment_post /_edit/2026-11-28-guide [string map [list $id invalid] $edit]]
+    set publicBefore [$router dispatch $read]
+    set saved [blog_attachment_post /_edit/2026-11-28-guide $edit]
+    set after [dict get [$router dispatch $editor {editor 1}] body]
+    set owner [$router dispatch $read {editor 1}]
+    list [string match "*name=\"remove_attachment\"*value=\"$id\"*" $before] \
+        [dict get $denied statusCode] [dict get $wrongPage statusCode] [dict get $invalidCsrf statusCode] [dict get $stale statusCode] \
+        [dict get $malformed statusCode] [dict get $publicBefore statusCode] [dict get $saved statusCode] \
+        [string match {*name="remove_attachment"*} $after] [dict get [$router dispatch $read] statusCode] \
+        [dict get $owner statusCode] [expr {[binary decode base64 [dict get $owner body]] eq $bytes}]
+} -cleanup cleanup_blog_attachments -result {1 403 303 403 409 400 200 303 0 404 200 1}
+
+test private-content {private pages, widgets and service commands require the same reader} -setup setup_blog -body {
+    set reader [list apply {{request context} {dict getdef $context user {}}}]
+    set opts [dict create -store $blog -reader $reader -config {public false}]
+    set mount [dict get [::ttrek::web::blog::mount $router [dict create prefix /members options $opts]] service]
+    set req {method GET path /members/2026-01-01-one}
+    set ctx {user {id reader}}
+    set checks [list [dict get [$router dispatch $req {}] statusCode] [dict get [$router dispatch $req $ctx] statusCode]]
+    catch {::ttrek::web::blog::member_blog $mount $req {} false get /2026-01-01-one} message options
+    lappend checks [dict get $options -errorcode] \
+        [dict get [::ttrek::web::blog::member_blog $mount $req $ctx false get /2026-01-01-one] path]
+    set query [::ttrek::web::blog::recent_posts_query $mount {limit 2} {} {}]
+    lappend checks [dict get [::tpersist::db_execute $db $query] rows]
+} -cleanup cleanup_blog -result {401 200 {TTREK DATA 403} /2026-01-01-one {}}
+
+test image-root {the Files prefix applies once to relative imports and existing editor URLs} -setup setup_blog -body {
+    set config [dict create -config {blog_allow_images true} -render-markdown {} \
+        -files {-prefix /guide/files -source-prefix images/}]
+    set md {![A](images/maps/a.png) ![B](/guide/files/read/file_123) ![C](../x.png)}
+    set html [::ttrek::web::blog::render_markdown $config $md]
+    dict set config -config blog_allow_images false
+    list [regexp -all {<img } $html] [string match {*src="/guide/files/images/maps/a.png"*src="/guide/files/read/file_123"*} $html] \
+        [regexp {<img } [::ttrek::web::blog::render_markdown $config $md]]
+} -cleanup cleanup_blog -result {2 1 0}
+
+cleanupTests
