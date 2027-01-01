@@ -4,7 +4,7 @@
 
 # Load the blog package and its storage dependencies.
 package require ttrek-web-components 0.1.0
-package require -exact ttrek-web-blog::manifest 4.1.3
+package require -exact ttrek-web-blog::manifest 4.1.4
 package require ttrek-web-blog::handler
 package require Tcl
 package require ttrek-web-i18n 0.2.0
@@ -25,4 +25,4 @@ source [file join $::ttrek::web::blog::root library initdb.tcl]
 source [file join $::ttrek::web::blog::root library templates.tcl]
 source [file join $::ttrek::web::blog::root library http.tcl]
 source [file join $::ttrek::web::blog::root library mount.tcl]
-package provide ttrek-web-blog 4.1.3
+package provide ttrek-web-blog 4.1.4

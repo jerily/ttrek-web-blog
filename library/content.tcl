@@ -182,7 +182,7 @@ proc ::ttrek::web::blog::add_source {itemsVar path item} {
     dict set items $path $item
 }
 
-proc ::ttrek::web::blog::scan {store directory relative parent itemsVar} {
+proc ::ttrek::web::blog::scan {store directory relative parent itemsVar sourcePaths} {
     upvar 1 $itemsVar items
     foreach filename [lsort [glob -nocomplain -directory $directory *]] {
         set name [file tail $filename]
@@ -194,7 +194,7 @@ proc ::ttrek::web::blog::scan {store directory relative parent itemsVar} {
             set path $prefix/[slug $name]
             add_source items $path [dict create parent_path $parent item_type folder title $name \
                 markdown {} source_markdown {} source_path $source published_at {}]
-            scan $store $filename $source $path items
+            scan $store $filename $source $path items $sourcePaths
         } elseif {$type eq "file" && [string tolower [file extension $filename]] in {.md .markdown}} {
             set markdown [read_file $filename]
             if {![regexp -nocase {^([0-9]{4}-[0-9]{2}-[0-9]{2})-.+\.(md|markdown)$} $name -> date] ||
@@ -203,8 +203,8 @@ proc ::ttrek::web::blog::scan {store directory relative parent itemsVar} {
                 fail 400 "blog filenames must start with a valid YYYY-MM-DD- date: $source"
             }
             set title [title $markdown [string range $name 11 end]]
-            set pageSlug $date-[slug $title]
-            add_source items $prefix/$pageSlug [dict create parent_path $parent item_type page \
+            set path [dict getdef $sourcePaths $source $prefix/[slug [file rootname $name]]]
+            add_source items $path [dict create parent_path $parent item_type page \
                 title $title markdown $markdown source_markdown $markdown source_path $source published_at $date]
         }
     }
@@ -217,14 +217,21 @@ proc ::ttrek::web::blog::sync {store {directory content}} {
     set items {}
     add_source items / [dict create parent_path / item_type folder title [dict get $store -title] \
         markdown {} source_markdown {} source_path {} published_at {}]
-    # Complete validation before starting any database writes.
-    scan $store [file normalize $directory] {} / items
     set counts {created 0 revised 0 reactivated 0 deactivated 0}
     db_transaction [dict get $store -connection] {
         set existing {}
-        foreach row [dict get [execute $store [db_select web_blog_items]] rows] {
+        # Before 4.1.4 a heading change could leave several URLs for one
+        # source. Prefer the active one, then the most recently retired one.
+        set sourcePaths {}
+        set query [db_order_by [db_select web_blog_items] -expr {active ASC, updated_at ASC, path ASC}]
+        foreach row [dict get [execute $store $query] rows] {
             dict set existing [dict get $row path] $row
+            set source [dict get $row source_path]
+            if {$source ne {} && [dict get $row item_type] eq "page"} {
+                dict set sourcePaths $source [dict get $row path]
+            }
         }
+        scan $store [file normalize $directory] {} / items $sourcePaths
         # Keep browser-created pages and their folder hierarchy accessible.
         set browserPaths {}
         dict for {path old} $existing {

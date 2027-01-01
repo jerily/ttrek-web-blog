@@ -57,7 +57,7 @@ puts [dict get [$router dispatch {method GET path /blog}] body]
 
 `sync store ?directory?` imports Markdown recursively from `content/` in the working directory by default. Pass `content/blog` to select that subtree. Use filenames such as `2026-11-05-launch.md` containing `# Launch`. The resulting path is `/2026-11-05-launch`, beneath the configured mount prefix. Nested source directories retain their slug hierarchy; the main blog index lists all active posts newest first, regardless of folder. Dates must be real calendar dates in `YYYY-MM-DD` form. A malformed filename aborts the import. Dates order posts; they do not schedule future publication. All successfully imported posts are public immediately.
 
-The title comes from the first Markdown heading or filename stem after removing its date prefix. Renaming a heading changes the imported URL; browser title edits keep it stable. A source change supersedes browser edits and retains them in history; unchanged sources preserve browser edits.
+The title comes from the first Markdown heading or filename stem after removing its date prefix. New imports use the full filename stem, including the date, for the URL. Changing the heading or editing the title in the browser keeps that URL stable. Imports from earlier versions retain their published paths when the same source file is synchronized again. A source change supersedes browser edits and retains them in history; unchanged sources preserve browser edits.
 
 The saved title supplies the visible post heading. Rendering omits a leading Markdown H1 to avoid a duplicate title; stored Markdown remains unchanged.
 
