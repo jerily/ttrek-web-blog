@@ -90,6 +90,49 @@ test blog-5 {headingless posts use the filename without duplicating its date} -s
     dict get [::ttrek::web::blog::load $blog /2026-03-01-release] title
 } -cleanup cleanup_blog -result Release
 
+test import-filename {title edits retain a dated filename URL and append a single revision} -setup setup_blog -body {
+    file mkdir [file join $sourceDir News]
+    set file [file join $sourceDir News 2026-03-01-march-notes.md]
+    foreach title {First Second Second} {
+        set f [open $file w]
+        puts $f "# $title"
+        close $f
+        set counts [::ttrek::web::blog::sync $blog $sourceDir]
+    }
+    set item [::ttrek::web::blog::load $blog /news/2026-03-01-march-notes]
+    list [dict get $item title] [dict get $item published_at] [dict get $item revision] \
+        [dict get $counts revised] [llength [::ttrek::web::blog::history $blog [dict get $item path]]]
+} -cleanup cleanup_blog -result {Second 2026-03-01 2 0 2}
+
+test import-existing {a pre-upgrade heading URL retains its browser edits and history} -setup setup_blog -body {
+    ::ttrek::web::blog::add $blog / Original Body 2026-03-01
+    set path /2026-03-01-original
+    set name 2026-03-01-notes.md
+    ::ttrek::web::blog::execute $blog [::ttrek::web::blog::path_filter \
+        [::tpersist::db_values [::tpersist::db_update web_blog_items] [dict create source_path $name source_markdown "Body\n"]] $path]
+    ::ttrek::web::blog::save $blog $path Original Edited 1
+    set values {}
+    foreach text [list Body {# New heading}] {
+        set f [open [file join $sourceDir $name] w]
+        puts $f $text
+        close $f
+        ::ttrek::web::blog::sync $blog $sourceDir
+        set item [::ttrek::web::blog::load $blog $path]
+        lappend values [dict get $item title] [dict get $item revision]
+    }
+    list $values [llength [::ttrek::web::blog::history $blog $path]] [llength [::ttrek::web::blog::posts $blog]]
+} -cleanup cleanup_blog -result {{Original 2 {New heading} 3} 3 3}
+
+test import-duplicate {colliding filename slugs abort publication} -setup setup_blog -body {
+    foreach name {A-B {A B}} {
+        set f [open [file join $sourceDir 2026-03-01-$name.md] w]
+        puts $f "# $name"
+        close $f
+    }
+    catch {::ttrek::web::blog::sync $blog $sourceDir} message options
+    list [dict get $options -errorcode] [llength [::ttrek::web::blog::posts $blog]]
+} -cleanup cleanup_blog -result {{WEB BLOG 409} 2}
+
 test standalone-1 {package loads independently and creates only its own tables} -body {
     set connection [::tpersist::db_connect -database :memory: -autobegin 0]
     try {
@@ -232,7 +275,7 @@ test creation-4 {browser pages survive sync and remain isolated by domain} -setu
 
 test creation-5 {source collisions with browser content fail without replacing revisions} -setup setup_blog -body {
     ::ttrek::web::blog::add $blog / {New Page} Browser 2026-11-06
-    set channel [open [file join $sourceDir 2026-11-06-new.md] w]
+    set channel [open [file join $sourceDir 2026-11-06-new-page.md] w]
     puts $channel {# New Page}; close $channel
     catch {::ttrek::web::blog::sync $blog $sourceDir} message options
     list [dict get $options -errorcode] [dict get [::ttrek::web::blog::load $blog /2026-11-06-new-page] markdown]
